@@ -1,6 +1,7 @@
 -- Insert demo user (password: demo123)
-INSERT OR IGNORE INTO users (id, email, password, full_name) VALUES 
-  (1, 'demo@student.com', '$2a$10$YourHashedPasswordHere', 'Demo Student');
+-- Note: In production, use proper password hashing
+INSERT OR REPLACE INTO users (id, email, password, full_name) VALUES 
+  (1, 'demo@student.com', 'demo123', 'Demo Student');
 
 -- Insert demo user settings
 INSERT OR IGNORE INTO user_settings (user_id, daily_study_hours, notifications_enabled) VALUES 
