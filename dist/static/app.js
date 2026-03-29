@@ -1,4 +1,4 @@
-// Smart Study Planner - Frontend Application
+// Smart Study Planner - Enhanced Frontend Application
 
 // State Management
 const state = {
@@ -7,7 +7,19 @@ const state = {
   subjects: [],
   todayPlans: [],
   upcomingPlans: [],
+  allPlans: [],
   stats: {},
+  streakData: null,
+  achievements: [],
+  pomodoroTimer: null,
+  pomodoroState: {
+    isRunning: false,
+    isPaused: false,
+    minutes: 25,
+    seconds: 0,
+    type: 'work', // 'work' or 'break'
+    currentPlanId: null
+  },
   isLoading: false
 };
 
@@ -33,7 +45,7 @@ function showNotification(message, type = 'info') {
 
   const notification = document.createElement('div');
   notification.className = `fixed top-4 right-4 ${colors[type]} text-white px-6 py-3 rounded-lg shadow-lg z-50 transform transition-all duration-300`;
-  notification.textContent = message;
+  notification.innerHTML = `<i class="fas fa-${type === 'success' ? 'check-circle' : type === 'error' ? 'exclamation-circle' : 'info-circle'} mr-2"></i>${message}`;
   document.body.appendChild(notification);
 
   setTimeout(() => {
@@ -46,6 +58,10 @@ function formatDate(dateStr) {
   return dayjs(dateStr).format('MMM DD, YYYY');
 }
 
+function formatTime(dateStr) {
+  return dayjs(dateStr).format('HH:mm');
+}
+
 function getDaysRemaining(examDate) {
   const days = dayjs(examDate).diff(dayjs(), 'day');
   return days;
@@ -54,6 +70,169 @@ function getDaysRemaining(examDate) {
 function getProgressPercentage(completed, total) {
   if (total === 0) return 0;
   return Math.round((completed / total) * 100);
+}
+
+// ============ POMODORO TIMER FUNCTIONS ============
+function startPomodoro(planId = null) {
+  if (state.pomodoroState.isRunning && !state.pomodoroState.isPaused) {
+    showNotification('Timer is already running!', 'warning');
+    return;
+  }
+
+  state.pomodoroState.currentPlanId = planId;
+  state.pomodoroState.isRunning = true;
+  state.pomodoroState.isPaused = false;
+
+  if (!state.pomodoroTimer) {
+    state.pomodoroTimer = setInterval(() => {
+      if (state.pomodoroState.isPaused) return;
+
+      if (state.pomodoroState.seconds === 0) {
+        if (state.pomodoroState.minutes === 0) {
+          // Timer finished
+          playNotificationSound();
+          if (state.pomodoroState.type === 'work') {
+            showNotification('Work session complete! Take a break.', 'success');
+            state.pomodoroState.type = 'break';
+            state.pomodoroState.minutes = 5;
+          } else {
+            showNotification('Break complete! Ready for next session.', 'success');
+            state.pomodoroState.type = 'work';
+            state.pomodoroState.minutes = 25;
+          }
+          state.pomodoroState.isRunning = false;
+          clearInterval(state.pomodoroTimer);
+          state.pomodoroTimer = null;
+        } else {
+          state.pomodoroState.minutes--;
+          state.pomodoroState.seconds = 59;
+        }
+      } else {
+        state.pomodoroState.seconds--;
+      }
+      updatePomodoroDisplay();
+    }, 1000);
+  }
+  updatePomodoroDisplay();
+}
+
+function pausePomodoro() {
+  state.pomodoroState.isPaused = true;
+  updatePomodoroDisplay();
+}
+
+function resumePomodoro() {
+  state.pomodoroState.isPaused = false;
+  updatePomodoroDisplay();
+}
+
+function stopPomodoro() {
+  state.pomodoroState.isRunning = false;
+  state.pomodoroState.isPaused = false;
+  state.pomodoroState.minutes = 25;
+  state.pomodoroState.seconds = 0;
+  state.pomodoroState.type = 'work';
+  if (state.pomodoroTimer) {
+    clearInterval(state.pomodoroTimer);
+    state.pomodoroTimer = null;
+  }
+  updatePomodoroDisplay();
+}
+
+function updatePomodoroDisplay() {
+  const display = document.getElementById('pomodoro-display');
+  if (display) {
+    const mins = String(state.pomodoroState.minutes).padStart(2, '0');
+    const secs = String(state.pomodoroState.seconds).padStart(2, '0');
+    display.textContent = `${mins}:${secs}`;
+  }
+
+  const typeLabel = document.getElementById('pomodoro-type');
+  if (typeLabel) {
+    typeLabel.textContent = state.pomodoroState.type === 'work' ? 'Focus Time' : 'Break Time';
+    typeLabel.className = `text-sm font-semibold ${state.pomodoroState.type === 'work' ? 'text-indigo-600' : 'text-green-600'}`;
+  }
+
+  const controls = document.getElementById('pomodoro-controls');
+  if (controls) {
+    if (!state.pomodoroState.isRunning) {
+      controls.innerHTML = `
+        <button onclick="startPomodoro()" class="flex-1 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700">
+          <i class="fas fa-play mr-2"></i>Start
+        </button>
+      `;
+    } else if (state.pomodoroState.isPaused) {
+      controls.innerHTML = `
+        <button onclick="resumePomodoro()" class="flex-1 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700">
+          <i class="fas fa-play mr-2"></i>Resume
+        </button>
+        <button onclick="stopPomodoro()" class="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+          <i class="fas fa-stop mr-2"></i>Stop
+        </button>
+      `;
+    } else {
+      controls.innerHTML = `
+        <button onclick="pausePomodoro()" class="flex-1 bg-yellow-600 text-white px-4 py-2 rounded-lg hover:bg-yellow-700">
+          <i class="fas fa-pause mr-2"></i>Pause
+        </button>
+        <button onclick="stopPomodoro()" class="flex-1 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700">
+          <i class="fas fa-stop mr-2"></i>Stop
+        </button>
+      `;
+    }
+  }
+}
+
+function playNotificationSound() {
+  const audio = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUKrj7rdkGwc5k9n0yX4xBSl+zPLaizsKFGS56+yrVxQKR6Hh8r5uIgUtg9Dy2Ik3CBtpvPDmnE4MDlCq4+63ZBsHOJPZ9Ml+MQUpfsz02Ys7ChRkuevtvVoUC0ei4vK+bSIFLYPQ8tiJNwgbabzw5pxODA5QquPut2QbBziT2fTJfjEFKX7M9NmLOwoUZLnr7b1aFAtHouLyvm0iBSyD0PLYiTcIG2m88OacTgwOT6rj7rdkGwc4k9n0yX4xBSl+zPTZizsKFGS56+29WhQLR6Li8r5tIgUsg9Dy2Ik3CBtpvPDmnE4MDk+q4+63ZBsHOJPZ9Ml+MQUpfsz02Ys7ChRkuevtvVoUC0ei4vK+bSIFLIPQ8tiJNwgbabzw5pxODA5PquPut2QbBziT2fTJfjEFKX7M9NmLOwoUZLnr7b1aFAtHouLyvm0iBSyD0PLYiTcIG2m88OacTgwOT6rj7rdkGwc4k9n0yX4xBSl+zPTZizsKFGS56+29WhQLR6Li8r5tIgUsg9Dy2Ik3CBtpvPDmnE4MDk+q4+63ZBsHOJPZ9Ml+MQUpfsz02Ys7ChRkuevtvVoUC0ei4vK+bSIFLIPQ8tiJNwgbabzw5pxODA5PquPut2QbBziT2fTJfjEFKX7M9NmLOwoUZLnr7b1aFAtHouLyvm0iBSyD0PLYiTcIG2m88OacTgwOT6rj7rdkGwc4k9n0yX4xBSl+zPTZizsKFGS56+29WhQLR6Li8r5tIgUsg9Dy2Ik3CBtpvPDmnE4MDk+q4+63ZBsHOJPZ9Ml+MQUpfsz02Ys7ChRkuevtvVoUC0ei4vK+bSIFLIPQ8tiJNwgbabzw5pxODA5PquPut2QbBziT2fTJfjEFKX7M9NmLOwoUZLnr7b1aFAtHouLyvm0iBSyD0PLYiTcIG2m88OacTgwOT6rj7rdkGwc4k9n0yX4xBSl+zPTZizsKFGS56+29WhQLR6Li8r5tIgUsg9Dy2Ik3CBtpvPDmnE4MDk+q4+63ZBsHOJPZ9Ml+MQUpfsz02Ys7ChRkuevtvVoUC0ei4vK+bSIFLIPQ8tiJNwgbabzw5pxODA5PquPut2QbBziT2fTJfjEFKX7M9NmLOwoUZLnr7b1aFAtHouLyvm0iBSyD0PLYiTcIG2m88OacTgwOT6rj7rdkGwc4k9n0yX4xBSl+zPTZizsKFGS56+29WhQLR6Li8r5tIgUsg9Dy2Ik3CBtpvPDmnE4MDk+q4+63ZBsHOJPZ9Ml+MQUpfsz02Ys7ChRkuevtvVoUC0ei4vK+bSIFLIPQ8tiJNwgbabzw5pxODA5PquPut2QbBziT2fTJfjEFKX7M9NmLOwoUZLnr7b1aFAtHouLyvm0iBSyD0PLYiTcIG2m88OacTgwOT6rj7rdkGwc4k9n0yX4xBSl+zPTZizsKFGS56+29WhQLR6Li8r5tIgU=');
+  audio.play().catch(() => {});
+}
+
+// ============ STREAK FUNCTIONS ============
+function calculateStreak() {
+  // Calculate current study streak
+  const sessions = state.allPlans.filter(p => p.status === 'completed').sort((a, b) => new Date(b.study_date) - new Date(a.study_date));
+  
+  let currentStreak = 0;
+  let longestStreak = 0;
+  let tempStreak = 0;
+  let lastDate = dayjs();
+
+  for (let i = 0; i < sessions.length; i++) {
+    const sessionDate = dayjs(sessions[i].study_date);
+    const daysDiff = lastDate.diff(sessionDate, 'day');
+
+    if (daysDiff <= 1) {
+      tempStreak++;
+      if (i === 0) currentStreak = tempStreak;
+      longestStreak = Math.max(longestStreak, tempStreak);
+    } else {
+      tempStreak = 1;
+    }
+    lastDate = sessionDate;
+  }
+
+  state.streakData = {
+    current: currentStreak,
+    longest: longestStreak,
+    totalSessions: sessions.length
+  };
+}
+
+// ============ ACHIEVEMENTS FUNCTIONS ============
+function checkAchievements() {
+  const achievements = [
+    { id: 'first_session', name: 'First Step', description: 'Complete your first study session', icon: 'fa-star', color: 'yellow', condition: () => state.stats.completed_sessions >= 1 },
+    { id: 'week_warrior', name: 'Week Warrior', description: 'Study for 7 days straight', icon: 'fa-fire', color: 'orange', condition: () => state.streakData?.current >= 7 },
+    { id: 'marathon', name: 'Marathon Student', description: 'Complete 50 study sessions', icon: 'fa-trophy', color: 'gold', condition: () => state.stats.completed_sessions >= 50 },
+    { id: 'early_bird', name: 'Early Bird', description: 'Study 10 hours in total', icon: 'fa-sun', color: 'yellow', condition: () => state.stats.total_hours_studied >= 10 },
+    { id: 'dedicated', name: 'Dedicated Learner', description: 'Study 100 hours in total', icon: 'fa-medal', color: 'purple', condition: () => state.stats.total_hours_studied >= 100 },
+    { id: 'subject_master', name: 'Subject Master', description: 'Complete all topics in a subject', icon: 'fa-graduation-cap', color: 'blue', condition: () => state.subjects.some(s => s.completed_topics > 0 && s.completed_topics >= s.total_topics) },
+    { id: 'consistent', name: 'Consistent', description: 'Maintain a 14-day streak', icon: 'fa-chart-line', color: 'green', condition: () => state.streakData?.current >= 14 },
+    { id: 'dedicated_month', name: 'Monthly Dedication', description: 'Maintain a 30-day streak', icon: 'fa-calendar-check', color: 'indigo', condition: () => state.streakData?.current >= 30 }
+  ];
+
+  state.achievements = achievements.filter(a => a.condition());
 }
 
 // ============ AUTH FUNCTIONS ============
@@ -125,6 +304,13 @@ async function loadDashboard() {
     state.todayPlans = response.data.todayPlans || [];
     state.upcomingPlans = response.data.upcomingPlans || [];
     state.stats = response.data.stats || {};
+
+    // Load all plans for analytics
+    const plansResponse = await axios.get(`${API_BASE}/study-plans/${state.currentUser.id}`);
+    state.allPlans = plansResponse.data.plans || [];
+
+    calculateStreak();
+    checkAchievements();
   } catch (error) {
     showNotification('Failed to load dashboard', 'error');
   } finally {
@@ -327,14 +513,25 @@ function renderDashboard() {
   return `
     ${renderNavbar()}
     <div class="max-w-7xl mx-auto p-6">
-      <!-- Welcome Section -->
-      <div class="mb-8">
-        <h1 class="text-3xl font-bold text-gray-800">Welcome back, ${state.currentUser.full_name}!</h1>
-        <p class="text-gray-600 mt-2">Here's your study progress today</p>
+      <!-- Welcome Section with Streak -->
+      <div class="mb-8 flex items-center justify-between">
+        <div>
+          <h1 class="text-3xl font-bold text-gray-800">Welcome back, ${state.currentUser.full_name}!</h1>
+          <p class="text-gray-600 mt-2">Here's your study progress today</p>
+        </div>
+        <div class="bg-gradient-to-r from-orange-400 to-red-500 text-white rounded-xl p-4 shadow-lg">
+          <div class="flex items-center space-x-3">
+            <i class="fas fa-fire text-3xl"></i>
+            <div>
+              <p class="text-sm opacity-90">Current Streak</p>
+              <p class="text-2xl font-bold">${state.streakData?.current || 0} days</p>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Stats Cards -->
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+      <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 mb-8">
         <div class="bg-white rounded-xl shadow-md p-6 card-hover">
           <div class="flex items-center justify-between">
             <div>
@@ -383,144 +580,186 @@ function renderDashboard() {
             </div>
           </div>
         </div>
+
+        <div class="bg-white rounded-xl shadow-md p-6 card-hover">
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-sm text-gray-600">Achievements</p>
+              <p class="text-3xl font-bold text-yellow-600 mt-2">${state.achievements.length}</p>
+            </div>
+            <div class="bg-yellow-100 rounded-full p-4">
+              <i class="fas fa-medal text-2xl text-yellow-600"></i>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Today's Study Plan -->
-        <div class="lg:col-span-2 bg-white rounded-xl shadow-md p-6">
-          <div class="flex items-center justify-between mb-6">
-            <h2 class="text-xl font-bold text-gray-800">
-              <i class="fas fa-calendar-day mr-2 text-indigo-600"></i>Today's Study Plan
-            </h2>
-            <button onclick="navigateTo('planner')" class="text-indigo-600 hover:text-indigo-800 text-sm font-semibold">
-              View Calendar <i class="fas fa-arrow-right ml-1"></i>
-            </button>
-          </div>
-
-          ${state.todayPlans.length === 0 ? `
-            <div class="text-center py-12">
-              <i class="fas fa-calendar-plus text-6xl text-gray-300 mb-4"></i>
-              <p class="text-gray-600 mb-4">No study sessions planned for today</p>
-              <button onclick="navigateTo('planner')" class="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700">
-                Generate Study Plan
-              </button>
+        <!-- Today's Study Plan with Pomodoro -->
+        <div class="lg:col-span-2 space-y-6">
+          <!-- Pomodoro Timer -->
+          <div class="bg-gradient-to-r from-indigo-500 to-purple-600 rounded-xl shadow-lg p-6 text-white">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-xl font-bold">
+                <i class="fas fa-stopwatch mr-2"></i>Pomodoro Timer
+              </h2>
+              <div id="pomodoro-type" class="text-sm font-semibold">Focus Time</div>
             </div>
-          ` : `
-            <div class="space-y-4">
-              ${state.todayPlans.map(plan => `
-                <div class="border border-gray-200 rounded-lg p-4 hover:border-indigo-300 transition-colors">
-                  <div class="flex items-center justify-between mb-2">
-                    <div class="flex items-center space-x-3">
-                      <div class="w-2 h-2 rounded-full ${
-                        plan.difficulty_level === 'hard' ? 'bg-red-500' :
-                        plan.difficulty_level === 'medium' ? 'bg-yellow-500' : 'bg-green-500'
-                      }"></div>
-                      <h3 class="font-semibold text-gray-800">${plan.subject_name}</h3>
-                      <span class="text-xs px-2 py-1 rounded-full ${
-                        plan.status === 'completed' ? 'bg-green-100 text-green-800' :
-                        plan.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
-                        'bg-gray-100 text-gray-800'
-                      }">${plan.status}</span>
-                    </div>
-                    <span class="text-sm text-gray-600">${plan.planned_hours}h planned</span>
-                  </div>
-                  
-                  ${plan.status === 'pending' ? `
-                    <div class="flex space-x-2 mt-3">
-                      <button onclick="markAsCompleted(${plan.id}, ${plan.planned_hours})" 
-                        class="flex-1 bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 text-sm">
-                        <i class="fas fa-check mr-1"></i>Complete
-                      </button>
-                      <button onclick="markAsSkipped(${plan.id})" 
-                        class="flex-1 bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 text-sm">
-                        <i class="fas fa-times mr-1"></i>Skip
-                      </button>
-                    </div>
-                  ` : plan.status === 'completed' ? `
-                    <div class="mt-2 text-sm text-green-600">
-                      <i class="fas fa-check-circle mr-1"></i>
-                      Completed ${plan.actual_hours}h of study
-                    </div>
-                  ` : ''}
-                </div>
-              `).join('')}
-            </div>
-          `}
-        </div>
-
-        <!-- Subjects Overview -->
-        <div class="bg-white rounded-xl shadow-md p-6">
-          <div class="flex items-center justify-between mb-6">
-            <h2 class="text-xl font-bold text-gray-800">
-              <i class="fas fa-book-open mr-2 text-indigo-600"></i>Subjects
-            </h2>
-            <button onclick="navigateTo('subjects')" class="text-indigo-600 hover:text-indigo-800 text-sm font-semibold">
-              Manage
-            </button>
-          </div>
-
-          <div class="space-y-4">
-            ${state.subjects.slice(0, 5).map(subject => {
-              const progress = getProgressPercentage(subject.completed_topics, subject.total_topics);
-              const daysLeft = getDaysRemaining(subject.exam_date);
-              return `
-                <div class="border-l-4 ${
-                  subject.difficulty_level === 'hard' ? 'border-red-500' :
-                  subject.difficulty_level === 'medium' ? 'border-yellow-500' : 'border-green-500'
-                } bg-gray-50 rounded-r-lg p-3">
-                  <div class="flex items-center justify-between mb-2">
-                    <h3 class="font-semibold text-gray-800 text-sm">${subject.name}</h3>
-                    <span class="text-xs px-2 py-1 rounded-full ${
-                      daysLeft < 7 ? 'bg-red-100 text-red-800' :
-                      daysLeft < 14 ? 'bg-yellow-100 text-yellow-800' :
-                      'bg-blue-100 text-blue-800'
-                    }">${daysLeft}d left</span>
-                  </div>
-                  <div class="w-full bg-gray-200 rounded-full h-2 mb-2">
-                    <div class="bg-indigo-600 h-2 rounded-full" style="width: ${progress}%"></div>
-                  </div>
-                  <p class="text-xs text-gray-600">${subject.completed_topics}/${subject.total_topics} topics • ${progress}%</p>
-                </div>
-              `;
-            }).join('')}
-
-            ${state.subjects.length === 0 ? `
-              <div class="text-center py-8">
-                <i class="fas fa-book text-4xl text-gray-300 mb-3"></i>
-                <p class="text-gray-600 text-sm mb-3">No subjects added yet</p>
-                <button onclick="navigateTo('subjects')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">
-                  Add Subject
+            <div class="text-center">
+              <div id="pomodoro-display" class="text-6xl font-bold mb-6">25:00</div>
+              <div id="pomodoro-controls" class="flex space-x-3">
+                <button onclick="startPomodoro()" class="flex-1 bg-white text-indigo-600 px-4 py-2 rounded-lg hover:bg-gray-100 font-semibold">
+                  <i class="fas fa-play mr-2"></i>Start
                 </button>
               </div>
-            ` : ''}
+            </div>
+          </div>
+
+          <!-- Today's Tasks -->
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between mb-6">
+              <h2 class="text-xl font-bold text-gray-800">
+                <i class="fas fa-calendar-day mr-2 text-indigo-600"></i>Today's Study Plan
+              </h2>
+              <button onclick="navigateTo('timetable')" class="text-indigo-600 hover:text-indigo-800 text-sm font-semibold">
+                View Timetable <i class="fas fa-arrow-right ml-1"></i>
+              </button>
+            </div>
+
+            ${state.todayPlans.length === 0 ? `
+              <div class="text-center py-12">
+                <i class="fas fa-calendar-plus text-6xl text-gray-300 mb-4"></i>
+                <p class="text-gray-600 mb-4">No study sessions planned for today</p>
+                <button onclick="navigateTo('planner')" class="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700">
+                  Generate Study Plan
+                </button>
+              </div>
+            ` : `
+              <div class="space-y-4">
+                ${state.todayPlans.map(plan => `
+                  <div class="border border-gray-200 rounded-lg p-4 hover:border-indigo-300 transition-colors">
+                    <div class="flex items-center justify-between mb-2">
+                      <div class="flex items-center space-x-3">
+                        <div class="w-2 h-2 rounded-full ${
+                          plan.difficulty_level === 'hard' ? 'bg-red-500' :
+                          plan.difficulty_level === 'medium' ? 'bg-yellow-500' : 'bg-green-500'
+                        }"></div>
+                        <h3 class="font-semibold text-gray-800">${plan.subject_name}</h3>
+                        <span class="text-xs px-2 py-1 rounded-full ${
+                          plan.status === 'completed' ? 'bg-green-100 text-green-800' :
+                          plan.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
+                          'bg-gray-100 text-gray-800'
+                        }">${plan.status}</span>
+                      </div>
+                      <span class="text-sm text-gray-600">${plan.planned_hours}h planned</span>
+                    </div>
+                    
+                    ${plan.status === 'pending' ? `
+                      <div class="flex space-x-2 mt-3">
+                        <button onclick="startPomodoro(${plan.id})" 
+                          class="flex-1 bg-indigo-500 text-white px-4 py-2 rounded-lg hover:bg-indigo-600 text-sm">
+                          <i class="fas fa-stopwatch mr-1"></i>Start Timer
+                        </button>
+                        <button onclick="markAsCompleted(${plan.id}, ${plan.planned_hours})" 
+                          class="flex-1 bg-green-500 text-white px-4 py-2 rounded-lg hover:bg-green-600 text-sm">
+                          <i class="fas fa-check mr-1"></i>Complete
+                        </button>
+                        <button onclick="markAsSkipped(${plan.id})" 
+                          class="flex-1 bg-gray-500 text-white px-4 py-2 rounded-lg hover:bg-gray-600 text-sm">
+                          <i class="fas fa-times mr-1"></i>Skip
+                        </button>
+                      </div>
+                    ` : plan.status === 'completed' ? `
+                      <div class="mt-2 text-sm text-green-600">
+                        <i class="fas fa-check-circle mr-1"></i>
+                        Completed ${plan.actual_hours}h of study
+                      </div>
+                    ` : ''}
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+        </div>
+
+        <!-- Sidebar -->
+        <div class="space-y-6">
+          <!-- Achievements -->
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-xl font-bold text-gray-800">
+                <i class="fas fa-trophy mr-2 text-yellow-500"></i>Achievements
+              </h2>
+              <button onclick="navigateTo('achievements')" class="text-indigo-600 hover:text-indigo-800 text-sm font-semibold">
+                View All
+              </button>
+            </div>
+            ${state.achievements.length === 0 ? `
+              <p class="text-gray-600 text-sm text-center py-4">Keep studying to unlock achievements!</p>
+            ` : `
+              <div class="space-y-3">
+                ${state.achievements.slice(0, 3).map(achievement => `
+                  <div class="flex items-center space-x-3 bg-${achievement.color}-50 p-3 rounded-lg">
+                    <i class="fas ${achievement.icon} text-2xl text-${achievement.color}-600"></i>
+                    <div class="flex-1">
+                      <p class="font-semibold text-gray-800 text-sm">${achievement.name}</p>
+                      <p class="text-xs text-gray-600">${achievement.description}</p>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            `}
+          </div>
+
+          <!-- Subjects Overview -->
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between mb-6">
+              <h2 class="text-xl font-bold text-gray-800">
+                <i class="fas fa-book-open mr-2 text-indigo-600"></i>Subjects
+              </h2>
+              <button onclick="navigateTo('subjects')" class="text-indigo-600 hover:text-indigo-800 text-sm font-semibold">
+                Manage
+              </button>
+            </div>
+
+            <div class="space-y-4">
+              ${state.subjects.slice(0, 5).map(subject => {
+                const progress = getProgressPercentage(subject.completed_topics, subject.total_topics);
+                const daysLeft = getDaysRemaining(subject.exam_date);
+                return `
+                  <div class="border-l-4 ${
+                    subject.difficulty_level === 'hard' ? 'border-red-500' :
+                    subject.difficulty_level === 'medium' ? 'border-yellow-500' : 'border-green-500'
+                  } bg-gray-50 rounded-r-lg p-3">
+                    <div class="flex items-center justify-between mb-2">
+                      <h3 class="font-semibold text-gray-800 text-sm">${subject.name}</h3>
+                      <span class="text-xs px-2 py-1 rounded-full ${
+                        daysLeft < 7 ? 'bg-red-100 text-red-800' :
+                        daysLeft < 14 ? 'bg-yellow-100 text-yellow-800' :
+                        'bg-blue-100 text-blue-800'
+                      }">${daysLeft}d left</span>
+                    </div>
+                    <div class="w-full bg-gray-200 rounded-full h-2 mb-2">
+                      <div class="bg-indigo-600 h-2 rounded-full" style="width: ${progress}%"></div>
+                    </div>
+                    <p class="text-xs text-gray-600">${subject.completed_topics}/${subject.total_topics} topics • ${progress}%</p>
+                  </div>
+                `;
+              }).join('')}
+
+              ${state.subjects.length === 0 ? `
+                <div class="text-center py-8">
+                  <i class="fas fa-book text-4xl text-gray-300 mb-3"></i>
+                  <p class="text-gray-600 text-sm mb-3">No subjects added yet</p>
+                  <button onclick="navigateTo('subjects')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">
+                    Add Subject
+                  </button>
+                </div>
+              ` : ''}
+            </div>
           </div>
         </div>
       </div>
-
-      <!-- Upcoming Sessions -->
-      ${state.upcomingPlans.length > 0 ? `
-        <div class="mt-6 bg-white rounded-xl shadow-md p-6">
-          <h2 class="text-xl font-bold text-gray-800 mb-4">
-            <i class="fas fa-calendar-week mr-2 text-indigo-600"></i>Upcoming Sessions (Next 7 Days)
-          </h2>
-          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            ${state.upcomingPlans.slice(0, 6).map(plan => `
-              <div class="border border-gray-200 rounded-lg p-4 hover:border-indigo-300 transition-colors">
-                <div class="flex items-center justify-between mb-2">
-                  <span class="text-sm font-semibold text-indigo-600">${formatDate(plan.study_date)}</span>
-                  <span class="text-xs px-2 py-1 rounded-full bg-gray-100 text-gray-600">${plan.planned_hours}h</span>
-                </div>
-                <h3 class="font-semibold text-gray-800">${plan.subject_name}</h3>
-                <span class="text-xs px-2 py-1 rounded-full inline-block mt-2 ${
-                  plan.difficulty_level === 'hard' ? 'bg-red-100 text-red-800' :
-                  plan.difficulty_level === 'medium' ? 'bg-yellow-100 text-yellow-800' :
-                  'bg-green-100 text-green-800'
-                }">${plan.difficulty_level}</span>
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
     </div>
   `;
 }
@@ -772,6 +1011,404 @@ function renderPlannerPage() {
   `;
 }
 
+function renderTimetablePage() {
+  // Group plans by date and create a visual timetable
+  const groupedPlans = {};
+  const allDates = new Set();
+  
+  state.allPlans.forEach(plan => {
+    allDates.add(plan.study_date);
+    if (!groupedPlans[plan.study_date]) {
+      groupedPlans[plan.study_date] = [];
+    }
+    groupedPlans[plan.study_date].push(plan);
+  });
+
+  const sortedDates = Array.from(allDates).sort();
+  const startDate = sortedDates[0] || dayjs().format('YYYY-MM-DD');
+  const endDate = sortedDates[sortedDates.length - 1] || dayjs().add(7, 'day').format('YYYY-MM-DD');
+
+  // Get all unique subjects
+  const subjectColors = {};
+  state.subjects.forEach((subject, index) => {
+    const colors = ['bg-blue-100 text-blue-800 border-blue-300', 'bg-green-100 text-green-800 border-green-300', 
+                    'bg-purple-100 text-purple-800 border-purple-300', 'bg-pink-100 text-pink-800 border-pink-300',
+                    'bg-yellow-100 text-yellow-800 border-yellow-300', 'bg-indigo-100 text-indigo-800 border-indigo-300'];
+    subjectColors[subject.name] = colors[index % colors.length];
+  });
+
+  return `
+    ${renderNavbar()}
+    <div class="max-w-7xl mx-auto p-6">
+      <div class="mb-8">
+        <h1 class="text-3xl font-bold text-gray-800">
+          <i class="fas fa-table mr-3 text-indigo-600"></i>Study Timetable
+        </h1>
+        <p class="text-gray-600 mt-2">Visual overview of all your study plans</p>
+      </div>
+
+      ${state.allPlans.length === 0 ? `
+        <div class="bg-white rounded-xl shadow-md p-12 text-center">
+          <i class="fas fa-calendar-times text-6xl text-gray-300 mb-4"></i>
+          <h2 class="text-2xl font-bold text-gray-800 mb-2">No Study Plans Yet</h2>
+          <p class="text-gray-600 mb-6">Generate a study plan to see your timetable</p>
+          <button onclick="navigateTo('planner')" class="bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700">
+            <i class="fas fa-magic mr-2"></i>Generate Study Plan
+          </button>
+        </div>
+      ` : `
+        <!-- Legend -->
+        <div class="bg-white rounded-xl shadow-md p-6 mb-6">
+          <h3 class="font-bold text-gray-800 mb-4">
+            <i class="fas fa-palette mr-2 text-indigo-600"></i>Subject Legend
+          </h3>
+          <div class="flex flex-wrap gap-3">
+            ${state.subjects.map(subject => `
+              <div class="flex items-center space-x-2 px-4 py-2 rounded-lg border ${subjectColors[subject.name]}">
+                <div class="w-3 h-3 rounded-full ${
+                  subject.difficulty_level === 'hard' ? 'bg-red-500' :
+                  subject.difficulty_level === 'medium' ? 'bg-yellow-500' : 'bg-green-500'
+                }"></div>
+                <span class="font-semibold text-sm">${subject.name}</span>
+                <span class="text-xs opacity-75">(${subject.difficulty_level})</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Timetable Grid -->
+        <div class="bg-white rounded-xl shadow-md overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full">
+              <thead class="bg-gradient-to-r from-indigo-500 to-purple-600 text-white">
+                <tr>
+                  <th class="px-6 py-4 text-left font-bold">Date</th>
+                  <th class="px-6 py-4 text-left font-bold">Day</th>
+                  <th class="px-6 py-4 text-left font-bold">Study Sessions</th>
+                  <th class="px-6 py-4 text-center font-bold">Total Hours</th>
+                  <th class="px-6 py-4 text-center font-bold">Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-gray-200">
+                ${sortedDates.map((date, index) => {
+                  const plans = groupedPlans[date] || [];
+                  const totalHours = plans.reduce((sum, p) => sum + p.planned_hours, 0);
+                  const completedCount = plans.filter(p => p.status === 'completed').length;
+                  const completionRate = plans.length > 0 ? Math.round((completedCount / plans.length) * 100) : 0;
+                  const isToday = date === dayjs().format('YYYY-MM-DD');
+                  const isPast = dayjs(date).isBefore(dayjs(), 'day');
+                  
+                  return `
+                    <tr class="${isToday ? 'bg-indigo-50' : index % 2 === 0 ? 'bg-white' : 'bg-gray-50'} hover:bg-indigo-50 transition-colors">
+                      <td class="px-6 py-4">
+                        <div class="font-semibold text-gray-800">
+                          ${formatDate(date)}
+                          ${isToday ? '<span class="ml-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded-full">Today</span>' : ''}
+                        </div>
+                      </td>
+                      <td class="px-6 py-4">
+                        <span class="text-gray-600 font-medium">${dayjs(date).format('dddd')}</span>
+                      </td>
+                      <td class="px-6 py-4">
+                        <div class="flex flex-wrap gap-2">
+                          ${plans.map(plan => `
+                            <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-lg border ${subjectColors[plan.subject_name]} text-xs font-medium">
+                              <span>${plan.subject_name}</span>
+                              <span class="opacity-75">${plan.planned_hours}h</span>
+                              ${plan.status === 'completed' ? '<i class="fas fa-check-circle text-green-600"></i>' : ''}
+                              ${plan.status === 'skipped' ? '<i class="fas fa-times-circle text-red-600"></i>' : ''}
+                            </div>
+                          `).join('')}
+                        </div>
+                      </td>
+                      <td class="px-6 py-4 text-center">
+                        <span class="font-bold text-gray-800">${totalHours.toFixed(1)}h</span>
+                      </td>
+                      <td class="px-6 py-4 text-center">
+                        <div class="flex flex-col items-center">
+                          <div class="w-16 h-16 relative">
+                            <svg class="transform -rotate-90 w-16 h-16">
+                              <circle cx="32" cy="32" r="28" stroke="#e5e7eb" stroke-width="4" fill="none"/>
+                              <circle cx="32" cy="32" r="28" 
+                                stroke="${completionRate === 100 ? '#10b981' : completionRate > 0 ? '#f59e0b' : '#9ca3af'}"
+                                stroke-width="4" fill="none"
+                                stroke-dasharray="${2 * Math.PI * 28}"
+                                stroke-dashoffset="${2 * Math.PI * 28 * (1 - completionRate / 100)}"
+                                stroke-linecap="round"/>
+                            </svg>
+                            <div class="absolute inset-0 flex items-center justify-center">
+                              <span class="text-xs font-bold ${completionRate === 100 ? 'text-green-600' : 'text-gray-600'}">
+                                ${completionRate}%
+                              </span>
+                            </div>
+                          </div>
+                          <span class="text-xs text-gray-500 mt-1">${completedCount}/${plans.length}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mt-6">
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-sm text-gray-600">Total Days</p>
+                <p class="text-2xl font-bold text-indigo-600 mt-1">${sortedDates.length}</p>
+              </div>
+              <i class="fas fa-calendar text-3xl text-indigo-200"></i>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-sm text-gray-600">Total Sessions</p>
+                <p class="text-2xl font-bold text-blue-600 mt-1">${state.allPlans.length}</p>
+              </div>
+              <i class="fas fa-tasks text-3xl text-blue-200"></i>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-sm text-gray-600">Total Hours</p>
+                <p class="text-2xl font-bold text-green-600 mt-1">
+                  ${state.allPlans.reduce((sum, p) => sum + p.planned_hours, 0).toFixed(1)}h
+                </p>
+              </div>
+              <i class="fas fa-clock text-3xl text-green-200"></i>
+            </div>
+          </div>
+          <div class="bg-white rounded-xl shadow-md p-6">
+            <div class="flex items-center justify-between">
+              <div>
+                <p class="text-sm text-gray-600">Completion</p>
+                <p class="text-2xl font-bold text-purple-600 mt-1">
+                  ${state.allPlans.length > 0 ? Math.round((state.allPlans.filter(p => p.status === 'completed').length / state.allPlans.length) * 100) : 0}%
+                </p>
+              </div>
+              <i class="fas fa-chart-pie text-3xl text-purple-200"></i>
+            </div>
+          </div>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderAchievementsPage() {
+  const allAchievements = [
+    { id: 'first_session', name: 'First Step', description: 'Complete your first study session', icon: 'fa-star', color: 'yellow', condition: () => state.stats.completed_sessions >= 1 },
+    { id: 'week_warrior', name: 'Week Warrior', description: 'Study for 7 days straight', icon: 'fa-fire', color: 'orange', condition: () => state.streakData?.current >= 7 },
+    { id: 'marathon', name: 'Marathon Student', description: 'Complete 50 study sessions', icon: 'fa-trophy', color: 'gold', condition: () => state.stats.completed_sessions >= 50 },
+    { id: 'early_bird', name: 'Early Bird', description: 'Study 10 hours in total', icon: 'fa-sun', color: 'yellow', condition: () => state.stats.total_hours_studied >= 10 },
+    { id: 'dedicated', name: 'Dedicated Learner', description: 'Study 100 hours in total', icon: 'fa-medal', color: 'purple', condition: () => state.stats.total_hours_studied >= 100 },
+    { id: 'subject_master', name: 'Subject Master', description: 'Complete all topics in a subject', icon: 'fa-graduation-cap', color: 'blue', condition: () => state.subjects.some(s => s.completed_topics > 0 && s.completed_topics >= s.total_topics) },
+    { id: 'consistent', name: 'Consistent', description: 'Maintain a 14-day streak', icon: 'fa-chart-line', color: 'green', condition: () => state.streakData?.current >= 14 },
+    { id: 'dedicated_month', name: 'Monthly Dedication', description: 'Maintain a 30-day streak', icon: 'fa-calendar-check', color: 'indigo', condition: () => state.streakData?.current >= 30 },
+    { id: 'hundred_club', name: 'Hundred Club', description: 'Complete 100 study sessions', icon: 'fa-crown', color: 'yellow', condition: () => state.stats.completed_sessions >= 100 },
+    { id: 'night_owl', name: 'Night Owl', description: 'Study 50 hours in total', icon: 'fa-moon', color: 'indigo', condition: () => state.stats.total_hours_studied >= 50 }
+  ];
+
+  const earned = allAchievements.filter(a => a.condition());
+  const locked = allAchievements.filter(a => !a.condition());
+
+  return `
+    ${renderNavbar()}
+    <div class="max-w-7xl mx-auto p-6">
+      <div class="mb-8">
+        <h1 class="text-3xl font-bold text-gray-800">
+          <i class="fas fa-trophy mr-3 text-yellow-500"></i>Achievements
+        </h1>
+        <p class="text-gray-600 mt-2">Track your study milestones and unlock badges</p>
+      </div>
+
+      <!-- Progress Overview -->
+      <div class="bg-gradient-to-r from-yellow-400 to-orange-500 text-white rounded-xl shadow-lg p-8 mb-8">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-2xl font-bold mb-2">Achievement Progress</h2>
+            <p class="text-lg">${earned.length} of ${allAchievements.length} unlocked</p>
+          </div>
+          <div class="text-6xl font-bold">${Math.round((earned.length / allAchievements.length) * 100)}%</div>
+        </div>
+        <div class="mt-4 bg-white bg-opacity-30 rounded-full h-4">
+          <div class="bg-white rounded-full h-4 transition-all" style="width: ${(earned.length / allAchievements.length) * 100}%"></div>
+        </div>
+      </div>
+
+      <!-- Earned Achievements -->
+      <div class="mb-8">
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">
+          <i class="fas fa-medal mr-2 text-yellow-500"></i>Unlocked (${earned.length})
+        </h2>
+        ${earned.length === 0 ? `
+          <div class="bg-white rounded-xl shadow-md p-8 text-center">
+            <i class="fas fa-lock text-6xl text-gray-300 mb-4"></i>
+            <p class="text-gray-600">Keep studying to unlock your first achievement!</p>
+          </div>
+        ` : `
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            ${earned.map(achievement => `
+              <div class="bg-gradient-to-br from-${achievement.color}-400 to-${achievement.color}-600 text-white rounded-xl shadow-lg p-6 transform hover:scale-105 transition-transform">
+                <div class="flex items-center space-x-4 mb-4">
+                  <div class="bg-white bg-opacity-30 rounded-full p-4">
+                    <i class="fas ${achievement.icon} text-3xl"></i>
+                  </div>
+                  <div class="flex-1">
+                    <h3 class="text-xl font-bold">${achievement.name}</h3>
+                    <p class="text-sm opacity-90">${achievement.description}</p>
+                  </div>
+                </div>
+                <div class="flex items-center justify-between pt-4 border-t border-white border-opacity-30">
+                  <span class="text-sm font-semibold">UNLOCKED</span>
+                  <i class="fas fa-check-circle text-2xl"></i>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+
+      <!-- Locked Achievements -->
+      <div>
+        <h2 class="text-2xl font-bold text-gray-800 mb-4">
+          <i class="fas fa-lock mr-2 text-gray-400"></i>Locked (${locked.length})
+        </h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          ${locked.map(achievement => `
+            <div class="bg-white border-2 border-gray-200 rounded-xl shadow-md p-6 opacity-60">
+              <div class="flex items-center space-x-4 mb-4">
+                <div class="bg-gray-200 rounded-full p-4">
+                  <i class="fas ${achievement.icon} text-3xl text-gray-400"></i>
+                </div>
+                <div class="flex-1">
+                  <h3 class="text-xl font-bold text-gray-700">${achievement.name}</h3>
+                  <p class="text-sm text-gray-600">${achievement.description}</p>
+                </div>
+              </div>
+              <div class="flex items-center justify-between pt-4 border-t border-gray-200">
+                <span class="text-sm font-semibold text-gray-500">LOCKED</span>
+                <i class="fas fa-lock text-xl text-gray-400"></i>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAnalyticsPage() {
+  return `
+    ${renderNavbar()}
+    <div class="max-w-7xl mx-auto p-6">
+      <div class="mb-8">
+        <h1 class="text-3xl font-bold text-gray-800">
+          <i class="fas fa-chart-line mr-3 text-indigo-600"></i>Study Analytics
+        </h1>
+        <p class="text-gray-600 mt-2">Detailed insights into your study performance</p>
+      </div>
+
+      <!-- Key Metrics -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+        <div class="bg-white rounded-xl shadow-md p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="bg-indigo-100 rounded-full p-3">
+              <i class="fas fa-graduation-cap text-2xl text-indigo-600"></i>
+            </div>
+            <i class="fas fa-arrow-up text-green-500"></i>
+          </div>
+          <p class="text-sm text-gray-600">Total Study Hours</p>
+          <p class="text-3xl font-bold text-gray-800 mt-2">${(state.stats.total_hours_studied || 0).toFixed(1)}h</p>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-md p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="bg-green-100 rounded-full p-3">
+              <i class="fas fa-check-double text-2xl text-green-600"></i>
+            </div>
+            <i class="fas fa-arrow-up text-green-500"></i>
+          </div>
+          <p class="text-sm text-gray-600">Completed Sessions</p>
+          <p class="text-3xl font-bold text-gray-800 mt-2">${state.stats.completed_sessions || 0}</p>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-md p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="bg-orange-100 rounded-full p-3">
+              <i class="fas fa-fire text-2xl text-orange-600"></i>
+            </div>
+            <i class="fas fa-arrow-up text-green-500"></i>
+          </div>
+          <p class="text-sm text-gray-600">Current Streak</p>
+          <p class="text-3xl font-bold text-gray-800 mt-2">${state.streakData?.current || 0} days</p>
+        </div>
+
+        <div class="bg-white rounded-xl shadow-md p-6">
+          <div class="flex items-center justify-between mb-4">
+            <div class="bg-purple-100 rounded-full p-3">
+              <i class="fas fa-trophy text-2xl text-purple-600"></i>
+            </div>
+            <i class="fas fa-arrow-up text-green-500"></i>
+          </div>
+          <p class="text-sm text-gray-600">Longest Streak</p>
+          <p class="text-3xl font-bold text-gray-800 mt-2">${state.streakData?.longest || 0} days</p>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        <!-- Study Hours Chart -->
+        <div class="bg-white rounded-xl shadow-md p-6">
+          <h3 class="text-lg font-bold text-gray-800 mb-4">
+            <i class="fas fa-chart-bar mr-2 text-indigo-600"></i>Study Hours by Subject
+          </h3>
+          <canvas id="hoursChart" height="250"></canvas>
+        </div>
+
+        <!-- Progress Chart -->
+        <div class="bg-white rounded-xl shadow-md p-6">
+          <h3 class="text-lg font-bold text-gray-800 mb-4">
+            <i class="fas fa-chart-pie mr-2 text-green-600"></i>Subject Progress
+          </h3>
+          <canvas id="progressChart" height="250"></canvas>
+        </div>
+      </div>
+
+      <!-- Recent Activity -->
+      <div class="bg-white rounded-xl shadow-md p-6">
+        <h3 class="text-lg font-bold text-gray-800 mb-4">
+          <i class="fas fa-history mr-2 text-blue-600"></i>Recent Study Sessions
+        </h3>
+        <div class="space-y-3">
+          ${state.allPlans.filter(p => p.status === 'completed').slice(0, 10).map(plan => `
+            <div class="flex items-center justify-between border-b border-gray-100 pb-3">
+              <div class="flex items-center space-x-3">
+                <div class="bg-green-100 rounded-full p-2">
+                  <i class="fas fa-check text-green-600"></i>
+                </div>
+                <div>
+                  <p class="font-semibold text-gray-800">${plan.subject_name}</p>
+                  <p class="text-sm text-gray-600">${formatDate(plan.study_date)}</p>
+                </div>
+              </div>
+              <span class="text-sm font-semibold text-gray-600">${plan.actual_hours || plan.planned_hours}h</span>
+            </div>
+          `).join('')}
+          ${state.allPlans.filter(p => p.status === 'completed').length === 0 ? `
+            <p class="text-center text-gray-500 py-8">No completed sessions yet</p>
+          ` : ''}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderNavbar() {
   return `
     <nav class="bg-white shadow-md mb-6">
@@ -792,6 +1429,15 @@ function renderNavbar() {
               </button>
               <button onclick="navigateTo('planner')" class="${state.currentPage === 'planner' ? 'bg-indigo-100 text-indigo-600' : 'text-gray-600 hover:bg-gray-100'} px-4 py-2 rounded-lg font-medium transition-colors">
                 <i class="fas fa-calendar-alt mr-2"></i>Planner
+              </button>
+              <button onclick="navigateTo('timetable')" class="${state.currentPage === 'timetable' ? 'bg-indigo-100 text-indigo-600' : 'text-gray-600 hover:bg-gray-100'} px-4 py-2 rounded-lg font-medium transition-colors">
+                <i class="fas fa-table mr-2"></i>Timetable
+              </button>
+              <button onclick="navigateTo('analytics')" class="${state.currentPage === 'analytics' ? 'bg-indigo-100 text-indigo-600' : 'text-gray-600 hover:bg-gray-100'} px-4 py-2 rounded-lg font-medium transition-colors">
+                <i class="fas fa-chart-line mr-2"></i>Analytics
+              </button>
+              <button onclick="navigateTo('achievements')" class="${state.currentPage === 'achievements' ? 'bg-indigo-100 text-indigo-600' : 'text-gray-600 hover:bg-gray-100'} px-4 py-2 rounded-lg font-medium transition-colors">
+                <i class="fas fa-trophy mr-2"></i>Achievements
               </button>
             </div>
           </div>
@@ -865,6 +1511,81 @@ async function markAsSkipped(planId) {
   });
 }
 
+function initCharts() {
+  if (state.currentPage === 'analytics') {
+    // Study Hours by Subject Chart
+    setTimeout(() => {
+      const hoursCtx = document.getElementById('hoursChart');
+      if (hoursCtx) {
+        const subjectHours = {};
+        state.allPlans.filter(p => p.status === 'completed').forEach(plan => {
+          if (!subjectHours[plan.subject_name]) {
+            subjectHours[plan.subject_name] = 0;
+          }
+          subjectHours[plan.subject_name] += plan.actual_hours || 0;
+        });
+
+        new Chart(hoursCtx, {
+          type: 'bar',
+          data: {
+            labels: Object.keys(subjectHours),
+            datasets: [{
+              label: 'Hours Studied',
+              data: Object.values(subjectHours),
+              backgroundColor: [
+                'rgba(99, 102, 241, 0.8)',
+                'rgba(16, 185, 129, 0.8)',
+                'rgba(251, 191, 36, 0.8)',
+                'rgba(239, 68, 68, 0.8)',
+                'rgba(139, 92, 246, 0.8)'
+              ],
+              borderRadius: 8
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false }
+            },
+            scales: {
+              y: { beginAtZero: true }
+            }
+          }
+        });
+      }
+
+      // Subject Progress Chart
+      const progressCtx = document.getElementById('progressChart');
+      if (progressCtx) {
+        const labels = state.subjects.map(s => s.name);
+        const data = state.subjects.map(s => getProgressPercentage(s.completed_topics, s.total_topics));
+
+        new Chart(progressCtx, {
+          type: 'doughnut',
+          data: {
+            labels: labels,
+            datasets: [{
+              data: data,
+              backgroundColor: [
+                'rgba(99, 102, 241, 0.8)',
+                'rgba(16, 185, 129, 0.8)',
+                'rgba(251, 191, 36, 0.8)',
+                'rgba(239, 68, 68, 0.8)',
+                'rgba(139, 92, 246, 0.8)'
+              ]
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false
+          }
+        });
+      }
+    }, 100);
+  }
+}
+
 // ============ MAIN RENDER ============
 function render() {
   const app = document.getElementById('app');
@@ -886,6 +1607,15 @@ function render() {
     case 'planner':
       content = renderPlannerPage();
       break;
+    case 'timetable':
+      content = renderTimetablePage();
+      break;
+    case 'analytics':
+      content = renderAnalyticsPage();
+      break;
+    case 'achievements':
+      content = renderAchievementsPage();
+      break;
     default:
       content = renderLoginPage();
   }
@@ -898,6 +1628,14 @@ function render() {
       </div>
     </div>
   `;
+
+  // Initialize charts if on analytics page
+  initCharts();
+
+  // Update pomodoro display if active
+  if (state.pomodoroState.isRunning) {
+    updatePomodoroDisplay();
+  }
 }
 
 // ============ INITIALIZATION ============
