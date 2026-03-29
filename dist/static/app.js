@@ -356,7 +356,9 @@ async function deleteSubject(id) {
     await axios.delete(`${API_BASE}/subjects/${id}`);
     showNotification('Subject deleted successfully!', 'success');
     await loadSubjects();
+    render(); // Re-render the page after deleting
   } catch (error) {
+    console.error('Delete error:', error);
     showNotification('Failed to delete subject', 'error');
   } finally {
     showLoading(false);
@@ -1012,187 +1014,203 @@ function renderPlannerPage() {
 }
 
 function renderTimetablePage() {
-  // Group plans by date and create a visual timetable
-  const groupedPlans = {};
-  const allDates = new Set();
+  // Create a PROPER weekly timetable with time slots
   
+  // Get next 7 days starting from today
+  const weekDates = [];
+  for (let i = 0; i < 7; i++) {
+    weekDates.push(dayjs().add(i, 'day').format('YYYY-MM-DD'));
+  }
+  
+  // Time slots (9 AM to 9 PM)
+  const timeSlots = [
+    '09:00', '10:00', '11:00', '12:00', '13:00', '14:00', 
+    '15:00', '16:00', '17:00', '18:00', '19:00', '20:00', '21:00'
+  ];
+  
+  // Group plans by date
+  const groupedPlans = {};
   state.allPlans.forEach(plan => {
-    allDates.add(plan.study_date);
     if (!groupedPlans[plan.study_date]) {
       groupedPlans[plan.study_date] = [];
     }
     groupedPlans[plan.study_date].push(plan);
   });
 
-  const sortedDates = Array.from(allDates).sort();
-  const startDate = sortedDates[0] || dayjs().format('YYYY-MM-DD');
-  const endDate = sortedDates[sortedDates.length - 1] || dayjs().add(7, 'day').format('YYYY-MM-DD');
-
-  // Get all unique subjects
+  // Subject colors
   const subjectColors = {};
   state.subjects.forEach((subject, index) => {
-    const colors = ['bg-blue-100 text-blue-800 border-blue-300', 'bg-green-100 text-green-800 border-green-300', 
-                    'bg-purple-100 text-purple-800 border-purple-300', 'bg-pink-100 text-pink-800 border-pink-300',
-                    'bg-yellow-100 text-yellow-800 border-yellow-300', 'bg-indigo-100 text-indigo-800 border-indigo-300'];
+    const colors = [
+      { bg: 'bg-blue-500', text: 'text-white', border: 'border-blue-600' },
+      { bg: 'bg-green-500', text: 'text-white', border: 'border-green-600' },
+      { bg: 'bg-purple-500', text: 'text-white', border: 'border-purple-600' },
+      { bg: 'bg-pink-500', text: 'text-white', border: 'border-pink-600' },
+      { bg: 'bg-yellow-500', text: 'text-white', border: 'border-yellow-600' },
+      { bg: 'bg-indigo-500', text: 'text-white', border: 'border-indigo-600' },
+      { bg: 'bg-red-500', text: 'text-white', border: 'border-red-600' },
+      { bg: 'bg-teal-500', text: 'text-white', border: 'border-teal-600' }
+    ];
     subjectColors[subject.name] = colors[index % colors.length];
+  });
+  
+  // Assign time slots to plans (distribute plans across the day)
+  Object.keys(groupedPlans).forEach(date => {
+    const plans = groupedPlans[date];
+    plans.forEach((plan, index) => {
+      // Distribute plans across available time slots
+      const slotsNeeded = Math.ceil(plan.planned_hours);
+      plan.startSlot = (index * 2) % (timeSlots.length - 2); // Distribute throughout day
+      plan.endSlot = Math.min(plan.startSlot + slotsNeeded, timeSlots.length - 1);
+    });
   });
 
   return `
     ${renderNavbar()}
-    <div class="max-w-7xl mx-auto p-6">
-      <div class="mb-8">
-        <h1 class="text-3xl font-bold text-gray-800">
-          <i class="fas fa-table mr-3 text-indigo-600"></i>Study Timetable
-        </h1>
-        <p class="text-gray-600 mt-2">Visual overview of all your study plans</p>
+    <div class="max-w-full mx-auto p-6">
+      <div class="mb-8 flex items-center justify-between">
+        <div>
+          <h1 class="text-3xl font-bold text-gray-800">
+            <i class="fas fa-calendar-week mr-3 text-indigo-600"></i>Weekly Timetable
+          </h1>
+          <p class="text-gray-600 mt-2">Your study schedule for the week</p>
+        </div>
+        <button onclick="navigateTo('planner')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700">
+          <i class="fas fa-magic mr-2"></i>Generate New Plan
+        </button>
       </div>
 
       ${state.allPlans.length === 0 ? `
         <div class="bg-white rounded-xl shadow-md p-12 text-center">
           <i class="fas fa-calendar-times text-6xl text-gray-300 mb-4"></i>
           <h2 class="text-2xl font-bold text-gray-800 mb-2">No Study Plans Yet</h2>
-          <p class="text-gray-600 mb-6">Generate a study plan to see your timetable</p>
+          <p class="text-gray-600 mb-6">Generate a study plan to see your weekly timetable</p>
           <button onclick="navigateTo('planner')" class="bg-indigo-600 text-white px-6 py-3 rounded-lg hover:bg-indigo-700">
             <i class="fas fa-magic mr-2"></i>Generate Study Plan
           </button>
         </div>
       ` : `
-        <!-- Legend -->
-        <div class="bg-white rounded-xl shadow-md p-6 mb-6">
-          <h3 class="font-bold text-gray-800 mb-4">
-            <i class="fas fa-palette mr-2 text-indigo-600"></i>Subject Legend
-          </h3>
-          <div class="flex flex-wrap gap-3">
-            ${state.subjects.map(subject => `
-              <div class="flex items-center space-x-2 px-4 py-2 rounded-lg border ${subjectColors[subject.name]}">
-                <div class="w-3 h-3 rounded-full ${
-                  subject.difficulty_level === 'hard' ? 'bg-red-500' :
-                  subject.difficulty_level === 'medium' ? 'bg-yellow-500' : 'bg-green-500'
-                }"></div>
-                <span class="font-semibold text-sm">${subject.name}</span>
-                <span class="text-xs opacity-75">(${subject.difficulty_level})</span>
-              </div>
-            `).join('')}
+        <!-- Subject Legend -->
+        <div class="bg-white rounded-xl shadow-md p-4 mb-6">
+          <div class="flex items-center gap-4 flex-wrap">
+            <span class="font-semibold text-gray-700">
+              <i class="fas fa-palette mr-2"></i>Subjects:
+            </span>
+            ${state.subjects.map(subject => {
+              const color = subjectColors[subject.name] || { bg: 'bg-gray-500', text: 'text-white' };
+              return `
+                <div class="flex items-center space-x-2 px-3 py-1 rounded-lg ${color.bg} ${color.text}">
+                  <div class="w-2 h-2 rounded-full ${
+                    subject.difficulty_level === 'hard' ? 'bg-red-300' :
+                    subject.difficulty_level === 'medium' ? 'bg-yellow-300' : 'bg-green-300'
+                  }"></div>
+                  <span class="text-sm font-medium">${subject.name}</span>
+                </div>
+              `;
+            }).join('')}
           </div>
         </div>
 
-        <!-- Timetable Grid -->
-        <div class="bg-white rounded-xl shadow-md overflow-hidden">
+        <!-- Weekly Timetable Grid -->
+        <div class="bg-white rounded-xl shadow-lg overflow-hidden">
           <div class="overflow-x-auto">
-            <table class="w-full">
-              <thead class="bg-gradient-to-r from-indigo-500 to-purple-600 text-white">
-                <tr>
-                  <th class="px-6 py-4 text-left font-bold">Date</th>
-                  <th class="px-6 py-4 text-left font-bold">Day</th>
-                  <th class="px-6 py-4 text-left font-bold">Study Sessions</th>
-                  <th class="px-6 py-4 text-center font-bold">Total Hours</th>
-                  <th class="px-6 py-4 text-center font-bold">Status</th>
+            <table class="w-full border-collapse">
+              <thead>
+                <tr class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white">
+                  <th class="border border-indigo-700 px-3 py-4 text-center font-bold w-24">
+                    <i class="fas fa-clock"></i> Time
+                  </th>
+                  ${weekDates.map(date => {
+                    const isToday = date === dayjs().format('YYYY-MM-DD');
+                    return `
+                      <th class="border border-indigo-700 px-3 py-4 text-center font-bold ${isToday ? 'bg-yellow-500' : ''}">
+                        <div class="text-sm">${dayjs(date).format('ddd')}</div>
+                        <div class="text-xs mt-1">${dayjs(date).format('MMM DD')}</div>
+                        ${isToday ? '<div class="text-xs mt-1">TODAY</div>' : ''}
+                      </th>
+                    `;
+                  }).join('')}
                 </tr>
               </thead>
-              <tbody class="divide-y divide-gray-200">
-                ${sortedDates.map((date, index) => {
-                  const plans = groupedPlans[date] || [];
-                  const totalHours = plans.reduce((sum, p) => sum + p.planned_hours, 0);
-                  const completedCount = plans.filter(p => p.status === 'completed').length;
-                  const completionRate = plans.length > 0 ? Math.round((completedCount / plans.length) * 100) : 0;
-                  const isToday = date === dayjs().format('YYYY-MM-DD');
-                  const isPast = dayjs(date).isBefore(dayjs(), 'day');
-                  
-                  return `
-                    <tr class="${isToday ? 'bg-indigo-50' : index % 2 === 0 ? 'bg-white' : 'bg-gray-50'} hover:bg-indigo-50 transition-colors">
-                      <td class="px-6 py-4">
-                        <div class="font-semibold text-gray-800">
-                          ${formatDate(date)}
-                          ${isToday ? '<span class="ml-2 text-xs bg-indigo-600 text-white px-2 py-1 rounded-full">Today</span>' : ''}
-                        </div>
-                      </td>
-                      <td class="px-6 py-4">
-                        <span class="text-gray-600 font-medium">${dayjs(date).format('dddd')}</span>
-                      </td>
-                      <td class="px-6 py-4">
-                        <div class="flex flex-wrap gap-2">
-                          ${plans.map(plan => `
-                            <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-lg border ${subjectColors[plan.subject_name]} text-xs font-medium">
-                              <span>${plan.subject_name}</span>
-                              <span class="opacity-75">${plan.planned_hours}h</span>
-                              ${plan.status === 'completed' ? '<i class="fas fa-check-circle text-green-600"></i>' : ''}
-                              ${plan.status === 'skipped' ? '<i class="fas fa-times-circle text-red-600"></i>' : ''}
-                            </div>
-                          `).join('')}
-                        </div>
-                      </td>
-                      <td class="px-6 py-4 text-center">
-                        <span class="font-bold text-gray-800">${totalHours.toFixed(1)}h</span>
-                      </td>
-                      <td class="px-6 py-4 text-center">
-                        <div class="flex flex-col items-center">
-                          <div class="w-16 h-16 relative">
-                            <svg class="transform -rotate-90 w-16 h-16">
-                              <circle cx="32" cy="32" r="28" stroke="#e5e7eb" stroke-width="4" fill="none"/>
-                              <circle cx="32" cy="32" r="28" 
-                                stroke="${completionRate === 100 ? '#10b981' : completionRate > 0 ? '#f59e0b' : '#9ca3af'}"
-                                stroke-width="4" fill="none"
-                                stroke-dasharray="${2 * Math.PI * 28}"
-                                stroke-dashoffset="${2 * Math.PI * 28 * (1 - completionRate / 100)}"
-                                stroke-linecap="round"/>
-                            </svg>
-                            <div class="absolute inset-0 flex items-center justify-center">
-                              <span class="text-xs font-bold ${completionRate === 100 ? 'text-green-600' : 'text-gray-600'}">
-                                ${completionRate}%
-                              </span>
-                            </div>
-                          </div>
-                          <span class="text-xs text-gray-500 mt-1">${completedCount}/${plans.length}</span>
-                        </div>
-                      </td>
-                    </tr>
-                  `;
-                }).join('')}
+              <tbody>
+                ${timeSlots.map((time, timeIndex) => `
+                  <tr class="hover:bg-gray-50">
+                    <td class="border border-gray-200 px-3 py-4 text-center font-semibold text-gray-700 bg-gray-50">
+                      ${time}
+                    </td>
+                    ${weekDates.map(date => {
+                      const isToday = date === dayjs().format('YYYY-MM-DD');
+                      const plansForDate = groupedPlans[date] || [];
+                      
+                      // Find plans that fall in this time slot
+                      const plansInSlot = plansForDate.filter(plan => 
+                        timeIndex >= plan.startSlot && timeIndex < plan.endSlot
+                      );
+                      
+                      if (plansInSlot.length > 0) {
+                        const plan = plansInSlot[0]; // Show first plan in slot
+                        const color = subjectColors[plan.subject_name] || { bg: 'bg-gray-500', text: 'text-white', border: 'border-gray-600' };
+                        const isFirstSlot = timeIndex === plan.startSlot;
+                        
+                        return `
+                          <td class="border border-gray-200 ${isToday ? 'bg-yellow-50' : ''} p-2 align-top">
+                            ${isFirstSlot ? `
+                              <div class="${color.bg} ${color.text} ${color.border} border-2 rounded-lg p-2 h-full">
+                                <div class="font-bold text-sm mb-1">${plan.subject_name}</div>
+                                <div class="text-xs opacity-90">
+                                  <i class="fas fa-clock mr-1"></i>${plan.planned_hours}h
+                                </div>
+                                <div class="text-xs mt-1">
+                                  ${plan.status === 'completed' ? '<i class="fas fa-check-circle"></i> Done' : 
+                                    plan.status === 'skipped' ? '<i class="fas fa-times-circle"></i> Skipped' : 
+                                    '<i class="fas fa-circle"></i> Pending'}
+                                </div>
+                              </div>
+                            ` : ''}
+                          </td>
+                        `;
+                      } else {
+                        return `<td class="border border-gray-200 ${isToday ? 'bg-yellow-50' : ''} p-2"></td>`;
+                      }
+                    }).join('')}
+                  </tr>
+                `).join('')}
               </tbody>
             </table>
           </div>
         </div>
 
-        <!-- Summary Stats -->
-        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mt-6">
-          <div class="bg-white rounded-xl shadow-md p-6">
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm text-gray-600">Total Days</p>
-                <p class="text-2xl font-bold text-indigo-600 mt-1">${sortedDates.length}</p>
-              </div>
-              <i class="fas fa-calendar text-3xl text-indigo-200"></i>
-            </div>
+        <!-- Quick Stats -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
+          <div class="bg-gradient-to-br from-blue-500 to-blue-600 text-white rounded-lg p-4 shadow-md">
+            <div class="text-sm opacity-90">This Week</div>
+            <div class="text-2xl font-bold mt-1">${weekDates.filter(d => groupedPlans[d]).length} days</div>
           </div>
-          <div class="bg-white rounded-xl shadow-md p-6">
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm text-gray-600">Total Sessions</p>
-                <p class="text-2xl font-bold text-blue-600 mt-1">${state.allPlans.length}</p>
-              </div>
-              <i class="fas fa-tasks text-3xl text-blue-200"></i>
-            </div>
+          <div class="bg-gradient-to-br from-green-500 to-green-600 text-white rounded-lg p-4 shadow-md">
+            <div class="text-sm opacity-90">Total Sessions</div>
+            <div class="text-2xl font-bold mt-1">${weekDates.reduce((sum, d) => sum + (groupedPlans[d] || []).length, 0)}</div>
           </div>
-          <div class="bg-white rounded-xl shadow-md p-6">
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm text-gray-600">Total Hours</p>
-                <p class="text-2xl font-bold text-green-600 mt-1">
-                  ${state.allPlans.reduce((sum, p) => sum + p.planned_hours, 0).toFixed(1)}h
-                </p>
-              </div>
-              <i class="fas fa-clock text-3xl text-green-200"></i>
-            </div>
+          <div class="bg-gradient-to-br from-purple-500 to-purple-600 text-white rounded-lg p-4 shadow-md">
+            <div class="text-sm opacity-90">Total Hours</div>
+            <div class="text-2xl font-bold mt-1">${weekDates.reduce((sum, d) => sum + (groupedPlans[d] || []).reduce((s, p) => s + p.planned_hours, 0), 0).toFixed(1)}h</div>
           </div>
-          <div class="bg-white rounded-xl shadow-md p-6">
-            <div class="flex items-center justify-between">
-              <div>
-                <p class="text-sm text-gray-600">Completion</p>
-                <p class="text-2xl font-bold text-purple-600 mt-1">
-                  ${state.allPlans.length > 0 ? Math.round((state.allPlans.filter(p => p.status === 'completed').length / state.allPlans.length) * 100) : 0}%
-                </p>
-              </div>
-              <i class="fas fa-chart-pie text-3xl text-purple-200"></i>
+          <div class="bg-gradient-to-br from-orange-500 to-orange-600 text-white rounded-lg p-4 shadow-md">
+            <div class="text-sm opacity-90">Completed</div>
+            <div class="text-2xl font-bold mt-1">${weekDates.reduce((sum, d) => sum + (groupedPlans[d] || []).filter(p => p.status === 'completed').length, 0)}</div>
+          </div>
+        </div>
+
+        <!-- Tips -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4 mt-6">
+          <div class="flex items-start space-x-3">
+            <i class="fas fa-lightbulb text-blue-600 text-xl mt-1"></i>
+            <div>
+              <h3 class="font-bold text-blue-900 mb-1">Timetable Tips</h3>
+              <ul class="text-sm text-blue-800 space-y-1">
+                <li>• Each colored block represents a study session</li>
+                <li>• Sessions are automatically distributed throughout the day</li>
+                <li>• Yellow background indicates today's schedule</li>
+                <li>• Click "Generate New Plan" to create a fresh schedule</li>
+              </ul>
             </div>
           </div>
         </div>
